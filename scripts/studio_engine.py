@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 import json
 import asyncio
 import tempfile
@@ -62,20 +63,45 @@ Return ONLY valid JSON:
     return json.loads(response.text)
 
 
+def generate_fallback_scene(save_path: str, seed: int):
+    img = Image.new("RGB", (720, 1280), (20, 45, 90))
+    draw = ImageDraw.Draw(img)
+    for y in range(1280):
+        r = int(255 - (y / 1280) * 180)
+        g = int(165 - (y / 1280) * 110)
+        b = int(60 + (y / 1280) * 140)
+        draw.line([(0, y), (720, y)], fill=(max(0, r), max(0, g), min(255, b)))
+    draw.rectangle([(0, 920), (720, 1280)], fill=(210, 165, 95))
+    draw.polygon([(345, 220), (375, 220), (395, 920), (325, 920)], fill=(210, 230, 245))
+    img.save(save_path)
+    print("  -> Rendered via Backup Studio Scene")
+
+
 def generate_3d_frame(image_prompt: str, save_path: str, seed: int):
-    encoded = urllib.parse.quote(image_prompt)
-    url = f"https://image.pollinations.ai/prompt/{encoded}?width=720&height=1280&nologo=true&model=flux&seed={seed}"
-    for _ in range(3):
+    short_prompt = image_prompt[:320]
+    encoded = urllib.parse.quote(short_prompt)
+    urls = [
+        f"https://image.pollinations.ai/prompt/{encoded}?width=720&height=1280&nologo=true&model=flux&seed={seed}",
+        f"https://image.pollinations.ai/prompt/{encoded}?width=720&height=1280&nologo=true&model=turbo&seed={seed + 7}",
+        f"https://image.pollinations.ai/prompt/{encoded}?width=720&height=1280&nologo=true&seed={seed + 19}",
+    ]
+    headers = {"User-Agent": "Mozilla/5.0 (EWS-Studio/1.0)"}
+
+    for attempt, url in enumerate(urls, start=1):
         try:
-            r = requests.get(url, timeout=90)
-            if r.status_code == 200 and len(r.content) > 5000:
+            r = requests.get(url, headers=headers, timeout=90)
+            ctype = r.headers.get("Content-Type", "")
+            if r.status_code == 200 and "image" in ctype and len(r.content) > 5000:
                 with open(save_path, "wb") as f:
                     f.write(r.content)
-                print("  -> Rendered via Flux 3D")
+                print(f"  -> Rendered via AI 3D Engine (Try {attempt})")
                 return
-        except Exception:
-            pass
-    raise RuntimeError("Failed to generate 3D frame after retries.")
+            print(f"  -> Retry {attempt}: status={r.status_code}, waiting 4s...")
+        except Exception as e:
+            print(f"  -> Retry {attempt} error: {e}")
+        time.sleep(4)
+
+    generate_fallback_scene(save_path, seed)
 
 
 async def synthesize_character_voice(text: str, role: str, audio_path: str):
@@ -157,6 +183,9 @@ def main():
         raw_img = os.path.join(temp_dir, f"raw_{idx}.jpg")
         framed_img = os.path.join(temp_dir, f"framed_{idx}.jpg")
         voice_mp3 = os.path.join(temp_dir, f"voice_{idx}.mp3")
+
+        if idx > 0:
+            time.sleep(3)
 
         generate_3d_frame(scene["image_prompt"], raw_img, seed=1000 + idx)
         render_subtitle_overlay(raw_img, scene["subtitle"], "ELITE WORKFORCE UAE", framed_img)
