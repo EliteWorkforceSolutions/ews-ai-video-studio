@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EWS AI Video Studio</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #131a2a;
+      --accent: #f59e0b;
+      --accent-hover: #d97706;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #1e293b;
+      --success: #10b981;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .container {
+      width: 100%;
+      max-width: 520px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+    }
+    .badge {
+      display: inline-block;
+      background: rgba(245, 158, 11, 0.15);
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 22px;
+    }
+    p.sub {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: #cbd5e1;
+    }
+    textarea, select, input {
+      width: 100%;
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 14px;
+      margin-bottom: 14px;
+      outline: none;
+    }
+    textarea:focus, select:focus, input:focus {
+      border-color: var(--accent);
+    }
+    textarea {
+      min-height: 110px;
+      resize: vertical;
+    }
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .chip {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: none;
+      border-radius: 999px;
+      padding: 6px 11px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .chip:hover { background: #334155; }
+    .btn {
+      width: 100%;
+      background: var(--accent);
+      color: #090d16;
+      font-weight: 800;
+      font-size: 15px;
+      border: none;
+      border-radius: 12px;
+      padding: 14px;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    .btn:hover { background: var(--accent-hover); }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .status-box {
+      margin-top: 16px;
+      padding: 12px;
+      border-radius: 12px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      font-size: 13px;
+      display: none;
+    }
+    .status-box a {
+      color: var(--accent);
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .token-section {
+      border-top: 1px solid var(--border);
+      margin-top: 18px;
+      padding-top: 14px;
+    }
+    .small-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: -8px;
+      margin-bottom: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <span class="badge">ELITE WORKFORCE SOLUTIONS</span>
+    <h1>AI 3D Video Studio</h1>
+    <p class="sub">Apna story topic ya letter likhein — AI khud 3D Pixar scenes, Hindi comedy voiceover aur 9:16 Reel video bana dega.</p>
+
+    <label for="topic">Story Topic / Letter / Script Idea</label>
+    <textarea id="topic" placeholder="Jaise: Dubai construction site par helper helmet ki jagah cooking pot pehen kar aa gaya aur strict supervisor ne pakad liya..."></textarea>
+
+    <div class="presets">
+      <button type="button" class="chip" onclick="setTopic('Dubai site par helper helmet ki jagah cooking pot pehen kar aa gaya aur supervisor gussa ho gaya')">Cooking Pot Helmet</button>
+      <button type="button" class="chip" onclick="setTopic('Garmi mein AC room chhod kar helper Burj Khalifa ke saamne selfie lene chala gaya')">Burj Khalifa Selfie</button>
+      <button type="button" class="chip" onclick="setTopic('UAE mein electrician, welder aur HVAC technician ki urgent hiring comedy style mein')">UAE Jobs Promo</button>
+    </div>
+
+    <label for="scenes">Video Length (Scenes)</label>
+    <select id="scenes">
+      <option value="5" selected>5 Scenes (~25-30 Seconds Reel)</option>
+      <option value="7">7 Scenes (~40 Seconds)</option>
+      <option value="9">9 Scenes (~50-60 Seconds)</option>
+    </select>
+
+    <button id="runBtn" class="btn" onclick="triggerVideoBuild()">Generate 3D AI Video</button>
+
+    <div id="statusBox" class="status-box"></div>
+
+    <div class="token-section">
+      <label for="ghToken">GitHub Personal Access Token (Sirf 1 baar save karein)</label>
+      <input type="password" id="ghToken" placeholder="ghp_xxxxxxxxxxxx" />
+      <p class="small-note">Yeh token sirf aapke phone ke browser (localStorage) mein save rehta hai taaki page se direct video run ho sake.</p>
+    </div>
+  </div>
+
+  <script>
+    const OWNER = "EliteWorkforceSolutions";
+    const REPO = "ews-ai-video-studio";
+    const WORKFLOW_FILE = "video-studio.yml";
+
+    const tokenInput = document.getElementById("ghToken");
+    tokenInput.value = localStorage.getItem("ews_gh_pat") || "";
+    tokenInput.addEventListener("input", () => {
+      localStorage.setItem("ews_gh_pat", tokenInput.value.trim());
+    });
+
+    function setTopic(text) {
+      document.getElementById("topic").value = text;
+    }
+
+    async function triggerVideoBuild() {
+      const token = tokenInput.value.trim();
+      const topic = document.getElementById("topic").value.trim();
+      const scenes = document.getElementById("scenes").value;
+      const statusBox = document.getElementById("statusBox");
+      const btn = document.getElementById("runBtn");
+
+      if (!token) {
+        statusBox.style.display = "block";
+        statusBox.innerHTML = `<span style="color:var(--danger)">Pehle neeche apna GitHub Token paste karein!</span>`;
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Starting AI Studio...";
+      statusBox.style.display = "block";
+      statusBox.innerHTML = "GitHub Actions se connect ho raha hai...";
+
+      try {
+        const res = await fetch(
+          `https://api.github.com/repos/${OWNER}/${REPO}/actions/workflows/${WORKFLOW_FILE}/dispatches`,
+          {
+            method: "POST",
+            headers: {
+              "Accept": "application/vnd.github+json",
+              "Authorization": `Bearer ${token}`,
+              "X-GitHub-Api-Version": "2022-11-28",
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              ref: "main",
+              inputs: { topic, scenes }
+            })
+          }
+        );
+
+        if (res.status === 204) {
+          statusBox.innerHTML = `
+            <div style="color:var(--success);font-weight:700;margin-bottom:6px;">Video Ban-na Shuru Ho Gaya Hai!</div>
+            <div>~2 minute mein video render ho jayegi. Neeche link khol kar latest run ke <b>Artifacts</b> se MP4 download karein:</div>
+            <div style="margin-top:8px;">
+              <a href="https://github.com/${OWNER}/${REPO}/actions" target="_blank">Open Video Downloads (GitHub Actions) →</a>
+            </div>
+          `;
+        } else {
+          const err = await res.json();
+          statusBox.innerHTML = `<span style="color:var(--danger)">Error (${res.status}): ${err.message || "Token permissions check karein"}</span>`;
+        }
+      } catch (e) {
+        statusBox.innerHTML = `<span style="color:var(--danger)">Network Error: ${e.message}</span>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Generate 3D AI Video";
+      }
+    }
+  </script>
+</body>
+</html>
