@@ -1,6 +1,7 @@
 import os
 import sys
 import json
+import shutil
 import asyncio
 import tempfile
 import subprocess
@@ -23,6 +24,34 @@ GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 client = genai.Client(api_key=GEMINI_API_KEY)
 
 os.makedirs("output", exist_ok=True)
+
+
+def fallback_script(num_scenes: int = 5):
+    base = [
+        ("supervisor", "scold", "Oye helper! Helmet ulta kyun pehna hai?", "Helmet seedha pehen bhai!"),
+        ("helper", "panic", "Sir, garmi mein AC wala helmet dhundh raha tha!", "AC helmet mil nahi raha!"),
+        ("supervisor", "look_around", "Burj Khalifa ke saamne stand-up comedy band kar!", "Kaam par dhyan de!"),
+        ("helper", "celebrate", "Kal se pakka time par aur full speed!", "Kal se full speed!"),
+        ("supervisor", "scold", "Elite Workforce UAE join karo, kaam seekho!", "Elite Workforce UAE!"),
+    ]
+    scenes = []
+    for i in range(num_scenes):
+        role, action, dialogue, sub = base[i % len(base)]
+        scenes.append(
+            {
+                "scene_number": i + 1,
+                "character_role": role,
+                "action_type": action,
+                "hindi_dialogue": dialogue,
+                "subtitle": sub,
+            }
+        )
+    return {
+        "episode_title": "Dubai Site Comedy",
+        "fb_caption": "Supervisor vs Helper at Dubai site! 😂🏗️",
+        "hashtags": "#DubaiJobs #UAEWorkforce #HindiComedy #DubaiLife #Reels",
+        "scenes": scenes,
+    }
 
 
 def generate_pro_script(custom_topic: str, num_scenes: int = 5):
@@ -52,12 +81,22 @@ Return ONLY valid JSON:
   ]
 }}
 """
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-        config={"response_mime_type": "application/json"},
-    )
-    return json.loads(response.text)
+    try:
+        response = client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=prompt,
+            config={"response_mime_type": "application/json"},
+        )
+        raw = (response.text or "").strip()
+        if raw.startswith("```"):
+            raw = raw.strip("`").replace("json", "", 1).strip()
+        data = json.loads(raw)
+        if not data.get("scenes"):
+            return fallback_script(num_scenes)
+        return data
+    except Exception as e:
+        print(f"Script fallback triggered: {e}")
+        return fallback_script(num_scenes)
 
 
 async def synthesize_character_voice(text: str, role: str, audio_path: str):
@@ -113,13 +152,14 @@ def create_overlay_png(subtitle_text: str, brand_tag: str, png_path: str):
 
 
 BLENDER_SCRIPT = r"""
+import os
 import sys
 import math
 import bpy
 
 argv = sys.argv
 argv = argv[argv.index("--") + 1:]
-out_mp4 = argv[0]
+out_dir = argv[0]
 frames_total = int(argv[1])
 role = argv[2]
 action_type = argv[3]
@@ -135,11 +175,8 @@ scene.render.resolution_percentage = 100
 scene.render.fps = 24
 scene.frame_start = 1
 scene.frame_end = frames_total
-scene.render.image_settings.file_format = 'FFMPEG'
-scene.render.ffmpeg.format = 'MPEG4'
-scene.render.ffmpeg.codec = 'H264'
-scene.render.ffmpeg.constant_rate_factor = 'MEDIUM'
-scene.render.filepath = out_mp4
+scene.render.image_settings.file_format = 'PNG'
+scene.render.filepath = os.path.join(out_dir, "frame_")
 
 world = bpy.data.worlds.new("DubaiSky")
 scene.world = world
@@ -163,11 +200,9 @@ mat_white = make_mat("WhiteHelmet", (0.96, 0.96, 0.98, 1.0))
 mat_yellow = make_mat("YellowHelmet", (0.98, 0.82, 0.08, 1.0))
 mat_dark = make_mat("Dark", (0.08, 0.08, 0.10, 1.0))
 
-# Ground (Dubai Desert Site)
 bpy.ops.mesh.primitive_plane_add(size=80, location=(0, 0, 0))
 bpy.context.active_object.data.materials.append(mat_sand)
 
-# Burj Khalifa Stylized 3D Spire in Background
 tiers = [(2.2, 6, 3), (1.7, 12, 9), (1.3, 18, 15), (0.9, 24, 21), (0.5, 30, 27), (0.15, 38, 34)]
 for rad, z_pos, height in tiers:
     bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=rad, depth=height, location=(0, 26, z_pos))
@@ -178,33 +213,28 @@ def build_character(name, x_pos, body_mat, helmet_mat, scale_z=1.0):
     scene.collection.objects.link(root)
     root.location = (x_pos, 0, 0)
 
-    # Torso
     bpy.ops.mesh.primitive_cylinder_add(radius=0.42, depth=1.1 * scale_z, location=(0, 0, 1.25 * scale_z))
     torso = bpy.context.active_object
     torso.data.materials.append(body_mat)
     torso.parent = root
 
-    # Head
     bpy.ops.mesh.primitive_uv_sphere_add(radius=0.34, location=(0, 0, 2.05 * scale_z))
     head = bpy.context.active_object
     head.data.materials.append(mat_skin)
     head.parent = root
 
-    # Eyes
     for side in (-0.12, 0.12):
         bpy.ops.mesh.primitive_uv_sphere_add(radius=0.05, location=(side, -0.30, 2.10 * scale_z))
         eye = bpy.context.active_object
         eye.data.materials.append(mat_dark)
         eye.parent = root
 
-    # Helmet
     bpy.ops.mesh.primitive_uv_sphere_add(radius=0.37, location=(0, 0, 2.18 * scale_z))
     helmet = bpy.context.active_object
     helmet.scale = (1.05, 1.05, 0.75)
     helmet.data.materials.append(helmet_mat)
     helmet.parent = root
 
-    # Arms
     arms = []
     for side in (-0.55, 0.55):
         bpy.ops.mesh.primitive_cylinder_add(radius=0.11, depth=0.85, location=(side, 0, 1.35 * scale_z))
@@ -218,19 +248,16 @@ def build_character(name, x_pos, body_mat, helmet_mat, scale_z=1.0):
 sup_root, sup_head, sup_l_arm, sup_r_arm = build_character("Supervisor", -0.85, mat_orange, mat_white, 1.05)
 hlp_root, hlp_head, hlp_l_arm, hlp_r_arm = build_character("Helper", 0.85, mat_blue, mat_yellow, 0.95)
 
-# Camera Setup
 cam_data = bpy.data.cameras.new("MainCam")
 cam_obj = bpy.data.objects.new("MainCam", cam_data)
 scene.collection.objects.link(cam_obj)
 scene.camera = cam_obj
 cam_data.lens = 38
 
-# Animate 3D Characters & Camera
 for f in range(1, frames_total + 1):
     t = f / 24.0
     scene.frame_set(f)
 
-    # Idle breathing bounce
     sup_root.location.z = 0.03 * abs(math.sin(t * 4.0))
     hlp_root.location.z = 0.04 * abs(math.sin(t * 5.0 + 1.0))
 
@@ -259,18 +286,37 @@ bpy.ops.render.render(animation=True)
 
 def render_blender_clip(blender_py_path: str, out_mp4: str, duration: float, role: str, action: str):
     frames = max(int(duration * 24), 72)
-    cmd = [
-        "blender",
-        "-b",
-        "-P",
-        blender_py_path,
-        "--",
-        out_mp4,
-        str(frames),
-        role,
-        action,
-    ]
-    subprocess.run(cmd, check=True)
+    frames_dir = tempfile.mkdtemp(prefix="bld_frames_")
+    try:
+        cmd = [
+            "blender",
+            "-b",
+            "-P",
+            blender_py_path,
+            "--",
+            frames_dir,
+            str(frames),
+            role,
+            action,
+        ]
+        subprocess.run(cmd, check=True)
+
+        ffmpeg_cmd = [
+            "ffmpeg",
+            "-y",
+            "-framerate",
+            "24",
+            "-i",
+            os.path.join(frames_dir, "frame_%04d.png"),
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            out_mp4,
+        ]
+        subprocess.run(ffmpeg_cmd, check=True)
+    finally:
+        shutil.rmtree(frames_dir, ignore_errors=True)
 
 
 def main():
@@ -288,49 +334,59 @@ def main():
 
     final_clips = []
     source_clips = []
+    final_video = None
 
-    for idx, scene in enumerate(data["scenes"]):
-        role = scene.get("character_role", "helper")
-        action = scene.get("action_type", "scold")
-        print(f"[Scene {idx + 1}/{len(data['scenes'])}] 3D Render Role: {role} | {scene['subtitle']}")
+    try:
+        for idx, scene in enumerate(data["scenes"]):
+            role = scene.get("character_role", "helper")
+            action = scene.get("action_type", "scold")
+            print(f"[Scene {idx + 1}/{len(data['scenes'])}] 3D Render Role: {role} | {scene['subtitle']}")
 
-        voice_mp3 = os.path.join(temp_dir, f"voice_{idx}.mp3")
-        raw_3d_mp4 = os.path.join(temp_dir, f"raw3d_{idx}.mp4")
-        overlay_png = os.path.join(temp_dir, f"overlay_{idx}.png")
+            voice_mp3 = os.path.join(temp_dir, f"voice_{idx}.mp3")
+            raw_3d_mp4 = os.path.join(temp_dir, f"raw3d_{idx}.mp4")
+            overlay_png = os.path.join(temp_dir, f"overlay_{idx}.png")
 
-        asyncio.run(synthesize_character_voice(scene["hindi_dialogue"], role, voice_mp3))
-        audio_clip = AudioFileClip(voice_mp3)
-        duration = max(audio_clip.duration + 0.35, 3.0)
+            asyncio.run(synthesize_character_voice(scene["hindi_dialogue"], role, voice_mp3))
+            audio_clip = AudioFileClip(voice_mp3)
+            duration = max(audio_clip.duration + 0.35, 3.0)
 
-        render_blender_clip(blender_py, raw_3d_mp4, duration, role, action)
-        create_overlay_png(scene["subtitle"], "ELITE WORKFORCE UAE", overlay_png)
+            render_blender_clip(blender_py, raw_3d_mp4, duration, role, action)
+            create_overlay_png(scene["subtitle"], "ELITE WORKFORCE UAE", overlay_png)
 
-        base_vid = VideoFileClip(raw_3d_mp4).subclip(0, duration)
-        sub_img = ImageClip(overlay_png).set_duration(duration)
-        comp = CompositeVideoClip([base_vid, sub_img], size=(720, 1280)).set_audio(audio_clip)
-        final_clips.append(comp)
-        source_clips.extend([base_vid, sub_img, audio_clip])
+            base_vid = VideoFileClip(raw_3d_mp4).subclip(0, duration)
+            sub_img = ImageClip(overlay_png).set_duration(duration)
+            comp = CompositeVideoClip([base_vid, sub_img], size=(720, 1280)).set_audio(audio_clip)
+            final_clips.append(comp)
+            source_clips.extend([base_vid, sub_img, audio_clip])
 
-    print("Merging all 3D Blender scenes into final MP4...")
-    final_video = concatenate_videoclips(final_clips, method="compose")
-    output_mp4 = os.path.join("output", "ews_studio_reel.mp4")
-    final_video.write_videofile(
-        output_mp4,
-        fps=24,
-        codec="libx264",
-        audio_codec="aac",
-        threads=2,
-        logger=None,
-    )
+        print("Merging all 3D Blender scenes into final MP4...")
+        final_video = concatenate_videoclips(final_clips, method="compose")
+        output_mp4 = os.path.join("output", "ews_studio_reel.mp4")
+        final_video.write_videofile(
+            output_mp4,
+            fps=24,
+            codec="libx264",
+            audio_codec="aac",
+            threads=2,
+            logger=None,
+        )
 
-    for clip in final_clips + source_clips:
-        clip.close()
-    final_video.close()
+        with open(os.path.join("output", "episode_meta.json"), "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
 
-    with open(os.path.join("output", "episode_meta.json"), "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-
-    print("=== DONE! Saved output/ews_studio_reel.mp4 ===")
+        print("=== DONE! Saved output/ews_studio_reel.mp4 ===")
+    finally:
+        for clip in final_clips + source_clips:
+            try:
+                clip.close()
+            except Exception:
+                pass
+        if final_video is not None:
+            try:
+                final_video.close()
+            except Exception:
+                pass
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":
