@@ -7,6 +7,10 @@ import urllib.parse
 import requests
 import edge_tts
 from PIL import Image, ImageDraw, ImageFont
+
+if not hasattr(Image, "ANTIALIAS"):
+    Image.ANTIALIAS = Image.LANCZOS
+
 from google import genai
 from moviepy.editor import (
     ImageClip,
@@ -59,23 +63,6 @@ Return ONLY valid JSON:
 
 
 def generate_3d_frame(image_prompt: str, save_path: str, seed: int):
-    try:
-        result = client.models.generate_images(
-            model="imagen-3.0-generate-002",
-            prompt=image_prompt,
-            config={
-                "number_of_images": 1,
-                "aspect_ratio": "9:16",
-                "output_mime_type": "image/jpeg",
-            },
-        )
-        for img in result.generated_images:
-            img.image.save(save_path)
-            print("  -> Rendered via Imagen 3")
-            return
-    except Exception as e:
-        print(f"  -> Switching to Flux 3D Engine ({e})")
-
     encoded = urllib.parse.quote(image_prompt)
     url = f"https://image.pollinations.ai/prompt/{encoded}?width=720&height=1280&nologo=true&model=flux&seed={seed}"
     for _ in range(3):
